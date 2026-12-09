@@ -149,6 +149,15 @@
 .editor-tree-options {
   position: relative;
 }
+.editor-tree-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.editor-tree-actions .ui-icon-button {
+  width: 28px;
+  height: 28px;
+}
 .editor-tree-options > button {
   display: grid;
   width: 25px;
@@ -209,6 +218,9 @@
 .editor-tree-row.active {
   background: var(--bg-hover);
   box-shadow: inset 2px 0 var(--accent);
+}
+.editor-tree-target {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .editor-tree-row:focus-visible {
   outline: 2px solid var(--accent);
@@ -591,6 +603,12 @@
 }
 .editor-dialog p {
   color: var(--text-muted);
+}
+.editor-dialog .editor-create-location {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .editor-dialog > div {
   display: flex;

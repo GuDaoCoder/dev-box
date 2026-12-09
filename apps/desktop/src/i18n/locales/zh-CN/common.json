@@ -89,7 +89,10 @@
     "closeRight": "关闭右侧",
     "closeOthers": "关闭其他",
     "rename": "重命名",
+    "newFile": "新建文件",
+    "newFolder": "新建文件夹",
     "fileName": "文件名",
+    "folderName": "文件夹名",
     "line": "行",
     "column": "列",
     "indent": "缩进 {{count}}",
@@ -115,8 +118,9 @@
       "BINARY_FILE": "不支持二进制文件",
       "INVALID_UTF8": "编码无效",
       "INVALID_ENCODING": "无法用此编码转换文本",
-      "INVALID_NAME": "文件名无效",
-      "ALREADY_EXISTS": "同名文件已存在",
+      "INVALID_NAME": "名称无效",
+      "ALREADY_EXISTS": "同名文件或文件夹已存在",
+      "CREATE_FAILED": "新建失败",
       "RENAME_FAILED": "重命名失败",
       "SYMLINK": "不打开符号链接",
       "OUTSIDE_ROOT": "路径超出所选目录",
@@ -127,6 +131,30 @@
       "INVALID_CONTENT": "文本内容无效",
       "RESTORE_FAILED": "上次打开的目录不可用",
       "RESTORE_PARTIAL": "部分文件未能重新打开"
+    }
+  },
+  "diff": {
+    "title": "文本对比",
+    "compare": "对比",
+    "left": "左侧",
+    "right": "右侧",
+    "openFile": "选择文件",
+    "openLeft": "选择左侧文件",
+    "openRight": "选择右侧文件",
+    "previous": "上一处",
+    "next": "下一处",
+    "ignoreWhitespace": "忽略空白",
+    "syncScroll": "同步滚动",
+    "identical": "无差异",
+    "differenceCount": "{{total}} 处差异",
+    "differences": "{{current}} / {{total}} 处差异",
+    "simplified": "差异已简化",
+    "errors": {
+      "TOO_LARGE": "单侧内容不能超过 2 MiB",
+      "TOO_MANY_LINES": "单侧内容不能超过 20,000 行",
+      "BINARY_FILE": "不支持二进制文件",
+      "INVALID_ENCODING": "无法识别文件编码",
+      "READ_FAILED": "无法读取文件"
     }
   },
   "tools": {

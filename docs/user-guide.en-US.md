@@ -32,6 +32,12 @@ If the shell reports `command not found: pnpm`, run `corepack enable`. If needed
 
 All transformations happen locally; tool input is not uploaded.
 
+## Text Diff
+
+Open Files & Text → Text Diff. Paste text or select a file on each side, then select Compare. Line and character changes are highlighted; Previous / Next cycle through differences. Editing updates the diff after the first comparison. Swap, Clear, per-side Copy, synchronized scrolling, and word wrap are available.
+
+Ignore Whitespace ignores spaces and tabs, not line breaks or letter case. Each side supports up to 2 MiB and 20,000 lines. Files support UTF-8, UTF-8 BOM, GBK, and BOM-marked UTF-16 LE/BE; line endings are normalized to LF in memory. Files are never modified, and comparison content is not persisted or restored after closing its feature tab.
+
 ## Language and theme
 
 Open System → Settings and choose Follow system, Simplified Chinese, or English. Language selection is available only in Settings, applies immediately, and is stored locally. Dark and light themes are configured on the same page.

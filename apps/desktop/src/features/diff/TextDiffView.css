@@ -1,0 +1,162 @@
+.diff-workarea {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+.diff-headings,
+.diff-errors {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.diff-headings {
+  grid-row: 1;
+}
+.diff-headings > :first-child {
+  border-right: 1px solid var(--border);
+}
+.diff-headings .tool-editor-heading {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.diff-source-title,
+.diff-source-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.diff-source-title {
+  flex: 1;
+}
+.diff-source-title strong {
+  flex: none;
+  font-size: 13px;
+}
+.diff-source-title small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diff-source-actions .ui-button {
+  min-height: 28px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+.diff-errors {
+  grid-row: 2;
+  color: var(--danger);
+  font-size: 12px;
+}
+.diff-errors > span {
+  padding: 6px 12px;
+}
+.diff-code-host {
+  grid-row: 3;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.diff-code-host .cm-mergeView,
+.diff-code-host .cm-mergeViewEditors,
+.diff-code-host .cm-mergeViewEditor,
+.diff-code-host .cm-editor {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+/* MergeView 默认整页滚动；本工作台改为两侧面板内部滚动。 */
+.diff-code-host .cm-mergeView .cm-editor {
+  height: 100% !important;
+  overflow-y: hidden !important;
+}
+.diff-code-host .cm-mergeViewEditors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.diff-code-host .cm-mergeViewEditor:first-child {
+  border-right: 1px solid var(--border);
+}
+.diff-code-host .cm-editor {
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg-canvas);
+  font:
+    13px/1.6 ui-monospace,
+    "SFMono-Regular",
+    Consolas,
+    monospace;
+}
+.diff-code-host .cm-editor.cm-focused {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.diff-code-host .cm-mergeView .cm-scroller {
+  height: 100% !important;
+  min-height: 0;
+  overflow: auto;
+  overflow-y: auto !important;
+  font-family: inherit;
+}
+.diff-code-host .cm-content {
+  min-height: 100%;
+  padding: 10px 0;
+  caret-color: var(--text);
+}
+.diff-code-host .cm-gutters {
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+}
+.diff-code-host .cm-activeLine,
+.diff-code-host .cm-activeLineGutter {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.diff-code-host .cm-selectionBackground {
+  background: color-mix(in srgb, var(--accent) 30%, transparent) !important;
+}
+.diff-code-host .cm-merge-a .cm-changedLine {
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg-canvas));
+}
+.diff-code-host .cm-merge-b .cm-changedLine {
+  background: color-mix(in srgb, var(--success) 10%, var(--bg-canvas));
+}
+.diff-code-host .cm-merge-a .cm-changedText {
+  background: color-mix(in srgb, var(--danger) 28%, transparent);
+  text-decoration: underline var(--danger);
+}
+.diff-code-host .cm-merge-b .cm-changedText {
+  background: color-mix(in srgb, var(--success) 28%, transparent);
+  text-decoration: underline var(--success);
+}
+.diff-code-host .cm-merge-a .cm-changedLineGutter {
+  background: var(--danger);
+}
+.diff-code-host .cm-merge-b .cm-changedLineGutter {
+  background: var(--success);
+}
+.diff-status {
+  display: flex;
+  grid-row: 4;
+  min-height: 28px;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+.diff-summary {
+  margin-right: auto;
+  color: var(--text);
+}

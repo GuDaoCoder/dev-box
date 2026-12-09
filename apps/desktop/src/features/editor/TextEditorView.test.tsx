@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   openDirectory: vi.fn(),
   listDirectory: vi.fn(),
   readFile: vi.fn(),
+  createEntry: vi.fn(),
   saveFile: vi.fn(),
   renameFile: vi.fn(),
 }));
@@ -25,6 +26,7 @@ vi.mock("./editor-api", () => ({
     openDirectory: mocks.openDirectory,
     listDirectory: mocks.listDirectory,
     readFile: mocks.readFile,
+    createEntry: mocks.createEntry,
     saveFile: mocks.saveFile,
     renameFile: mocks.renameFile,
   },
@@ -80,6 +82,67 @@ describe("TextEditorView", () => {
     expect(screen.getByText("JSON")).toBeVisible();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(mocks.readFile).toHaveBeenCalledWith("data.json");
+  });
+
+  it("在根目录新建文件夹，再在选中的文件夹新建并打开文件", async () => {
+    const folder = { name: "docs", path: "docs", kind: "directory", hidden: false };
+    const file = { name: "notes.md", path: "docs/notes.md", kind: "file", hidden: false };
+    mocks.listDirectory
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([folder])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([file]);
+    mocks.createEntry.mockResolvedValueOnce(folder).mockResolvedValueOnce(file);
+    mocks.readFile.mockResolvedValueOnce({
+      path: file.path,
+      content: "",
+      revision: "empty",
+      size: 0,
+      readOnly: false,
+      encoding: "UTF-8",
+      lineEnding: "LF",
+    });
+
+    render(<TextEditorView />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New Folder" }));
+    await screen.findByRole("dialog", { name: "New Folder" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder name" }), {
+      target: { value: "docs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    const folderRow = await screen.findByRole("button", { name: "docs" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mocks.createEntry).toHaveBeenNthCalledWith(1, "", "docs", "directory");
+
+    fireEvent.click(folderRow);
+    fireEvent.click(screen.getByRole("button", { name: "New File" }));
+    expect(screen.getByRole("dialog", { name: "New File" })).toHaveTextContent("chosen/docs");
+    fireEvent.change(screen.getByRole("textbox", { name: "File name" }), {
+      target: { value: "notes.md" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("tab", { name: "notes.md" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "notes.md" })).toBeVisible();
+    expect(mocks.createEntry).toHaveBeenNthCalledWith(2, "docs", "notes.md", "file");
+    expect(mocks.readFile).toHaveBeenCalledWith("docs/notes.md");
+  });
+
+  it("新建遇到重名时在弹窗内提示并保留输入", async () => {
+    mocks.createEntry.mockRejectedValueOnce("ALREADY_EXISTS");
+    render(<TextEditorView />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New File" }));
+    const name = screen.getByRole("textbox", { name: "File name" });
+    fireEvent.change(name, { target: { value: "data.json" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A file or folder with this name already exists",
+    );
+    expect(name).toHaveValue("data.json");
+    fireEvent.keyDown(name, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.readFile).not.toHaveBeenCalled();
   });
 
   it("修改文件后关闭标签会先询问，并可保存", async () => {

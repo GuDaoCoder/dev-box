@@ -33,7 +33,7 @@ export default tseslint.config(
       },
       parserOptions: {
         projectService: {
-          allowDefaultProject: ["playwright.config.ts", "tests/e2e/*.ts"],
+          allowDefaultProject: ["playwright.config.ts"],
         },
         tsconfigRootDir: fileURLToPath(new URL("../../", import.meta.url)),
       },

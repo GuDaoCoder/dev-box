@@ -1,13 +1,13 @@
 use std::{
     cmp::Ordering,
     fs::{self, OpenOptions},
-    io::Write,
+    io::{ErrorKind, Write},
     path::{Component, Path, PathBuf},
     sync::Mutex,
 };
 
 use encoding_rs::GBK;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 const EDITABLE_LIMIT: u64 = 5 * 1024 * 1024;
@@ -27,6 +27,13 @@ pub struct EditorEntry {
     pub path: String,
     pub kind: &'static str,
     pub hidden: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EditorCreateKind {
+    File,
+    Directory,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -131,6 +138,67 @@ impl EditorService {
         })
     }
 
+    pub fn create_entry(
+        &self,
+        parent: &str,
+        name: &str,
+        kind: EditorCreateKind,
+    ) -> Result<EditorEntry, &'static str> {
+        validate_entry_name(name)?;
+        let stem = name.split('.').next().unwrap_or_default().trim_end();
+        let stem = stem.to_ascii_uppercase();
+        if matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        ) || stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|number| {
+                matches!(
+                    number,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        {
+            return Err("INVALID_NAME");
+        }
+
+        // 创建期间固定工作区，目标路径只能是已验证目录的直接子项。
+        let root = self.root.lock().map_err(|_| "OPEN_FAILED")?;
+        let directory = Self::resolve_in_root(root.as_deref().ok_or("NO_DIRECTORY")?, parent)?;
+        if !directory.is_dir() {
+            return Err("NOT_DIRECTORY");
+        }
+        let target = directory.join(name);
+        // 由文件系统原子地拒绝重名，避免检查后再创建覆盖已有内容。
+        let (result, kind) = match kind {
+            EditorCreateKind::File => (
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(target)
+                    .map(drop),
+                "file",
+            ),
+            EditorCreateKind::Directory => (fs::create_dir(target), "directory"),
+        };
+        result.map_err(|error| match error.kind() {
+            ErrorKind::AlreadyExists => "ALREADY_EXISTS",
+            ErrorKind::PermissionDenied => "PERMISSION_DENIED",
+            _ => "CREATE_FAILED",
+        })?;
+        Ok(EditorEntry {
+            name: name.to_owned(),
+            path: if parent.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{parent}/{name}")
+            },
+            kind,
+            hidden: name.starts_with('.'),
+        })
+    }
+
     pub fn save_file(
         &self,
         relative: &str,
@@ -183,16 +251,7 @@ impl EditorService {
         new_name: &str,
         expected_revision: &str,
     ) -> Result<EditorFile, &'static str> {
-        if new_name.is_empty()
-            || matches!(new_name, "." | "..")
-            || new_name.chars().any(|value| {
-                value.is_control()
-                    || matches!(value, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
-            })
-            || new_name.ends_with([' ', '.'])
-        {
-            return Err("INVALID_NAME");
-        }
+        validate_entry_name(new_name)?;
         let path = self.resolve(relative)?;
         if !path.is_file() {
             return Err("NOT_FILE");
@@ -218,8 +277,11 @@ impl EditorService {
 
     fn resolve(&self, relative: &str) -> Result<PathBuf, &'static str> {
         let root = self.root.lock().map_err(|_| "OPEN_FAILED")?;
-        let root = root.as_ref().ok_or("NO_DIRECTORY")?;
-        let mut path = root.clone();
+        Self::resolve_in_root(root.as_deref().ok_or("NO_DIRECTORY")?, relative)
+    }
+
+    fn resolve_in_root(root: &Path, relative: &str) -> Result<PathBuf, &'static str> {
+        let mut path = root.to_path_buf();
         if !relative.is_empty() {
             for component in Path::new(relative).components() {
                 let Component::Normal(part) = component else {
@@ -240,6 +302,20 @@ impl EditorService {
             return Err("OUTSIDE_ROOT");
         }
         Ok(canonical)
+    }
+}
+
+fn validate_entry_name(name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty()
+        || name.ends_with([' ', '.'])
+        || name.chars().any(|value| {
+            value.is_control()
+                || matches!(value, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
+        })
+    {
+        Err("INVALID_NAME")
+    } else {
+        Ok(())
     }
 }
 
@@ -495,6 +571,53 @@ mod tests {
     }
 
     #[test]
+    fn 在已选目录内创建文件和文件夹且不覆盖同名项() {
+        let root =
+            std::env::temp_dir().join(format!("devbox-editor-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let editor = EditorService::default();
+        assert!(matches!(
+            editor.create_entry("", "notes.md", EditorCreateKind::File),
+            Err("NO_DIRECTORY")
+        ));
+        editor.open_directory(&root).unwrap();
+        let folder = editor
+            .create_entry("", "笔记", EditorCreateKind::Directory)
+            .unwrap();
+        assert_eq!(folder.path, "笔记");
+        assert_eq!(folder.kind, "directory");
+        let file = editor
+            .create_entry(&folder.path, "notes.md", EditorCreateKind::File)
+            .unwrap();
+        assert_eq!(file.path, "笔记/notes.md");
+        assert_eq!(file.kind, "file");
+        assert_eq!(editor.read_file(&file.path).unwrap().content, "");
+        fs::write(root.join(&file.path), "existing").unwrap();
+        for kind in [EditorCreateKind::File, EditorCreateKind::Directory] {
+            assert!(matches!(
+                editor.create_entry(&folder.path, "notes.md", kind),
+                Err("ALREADY_EXISTS")
+            ));
+        }
+        assert_eq!(editor.read_file(&file.path).unwrap().content, "existing");
+        for name in ["..", "../escape", "more/files", "NUL.txt", "COM¹"] {
+            assert!(matches!(
+                editor.create_entry("", name, EditorCreateKind::File),
+                Err("INVALID_NAME")
+            ));
+        }
+        assert!(matches!(
+            editor.create_entry("笔记/../..", "escape.txt", EditorCreateKind::File),
+            Err("OUTSIDE_ROOT")
+        ));
+        assert!(matches!(
+            editor.create_entry(&file.path, "child", EditorCreateKind::Directory),
+            Err("NOT_DIRECTORY")
+        ));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn 重命名文件不覆盖目标并拒绝非法文件名() {
         let root =
             std::env::temp_dir().join(format!("devbox-editor-test-{}", uuid::Uuid::new_v4()));
@@ -531,6 +654,14 @@ mod tests {
         let editor = EditorService::default();
         editor.open_directory(&root).unwrap();
         assert!(matches!(editor.list_directory("outside"), Err("SYMLINK")));
+        assert!(matches!(
+            editor.create_entry("outside", "escape.txt", EditorCreateKind::File),
+            Err("SYMLINK")
+        ));
+        assert!(matches!(
+            editor.create_entry("", "outside", EditorCreateKind::File),
+            Err("ALREADY_EXISTS")
+        ));
         fs::remove_dir_all(root).unwrap();
     }
 

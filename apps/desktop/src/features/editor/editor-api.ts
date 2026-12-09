@@ -8,6 +8,7 @@ export type EditorEntry = {
   kind: "directory" | "file" | "symlink" | "other";
   hidden: boolean;
 };
+export type EditorCreateKind = "file" | "directory";
 export type EditorFile = {
   path: string;
   content: string;
@@ -32,6 +33,9 @@ export const editorAPI = {
   },
   readFile(path: string) {
     return host<EditorFile>("editor_read_file", { path });
+  },
+  createEntry(parent: string, name: string, kind: EditorCreateKind) {
+    return host<EditorEntry>("editor_create_entry", { parent, name, kind });
   },
   saveFile(file: EditorFile, content: string, force = false) {
     return host<EditorFile>("editor_save_file", {
