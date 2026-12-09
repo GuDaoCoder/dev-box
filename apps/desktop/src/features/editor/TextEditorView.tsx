@@ -19,9 +19,11 @@ import { EditorView, keymap } from "@codemirror/view";
 import {
   ChevronDown,
   ChevronRight,
+  FilePlus,
   FileText,
   Folder,
   FolderOpen,
+  FolderPlus,
   Menu,
   MoreHorizontal,
   ListOrdered,
@@ -35,16 +37,22 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Button, ShortcutKbd } from "@devbox/ui";
+import { Button, IconButton, Kbd, ShortcutKbd } from "@devbox/ui";
 import { useAppStore } from "../../stores/app-store";
 import {
   editorAPI,
+  type EditorCreateKind,
   type EditorEntry,
   type EditorFile,
   type EditorRoot,
   type TextEncoding,
 } from "./editor-api";
 import { registerEditorCloseGuard } from "./close-guard";
+import {
+  columnSelection,
+  columnSelectionShortcutLabel,
+  isColumnSelectionShortcut,
+} from "./column-selection";
 import { readEditorSession, writeEditorSession } from "./editor-session";
 import { fileIconFor, fileIconToneFor } from "./file-icons";
 import { codeHighlight } from "./highlight";
@@ -100,6 +108,7 @@ export function TextEditorView() {
   const [treeErrors, setTreeErrors] = useState<Record<string, string>>({});
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [selectedDirectory, setSelectedDirectory] = useState("");
   const [showHidden, setShowHidden] = useState(false);
   const [treeMenuOpen, setTreeMenuOpen] = useState(false);
   const [treeOpen, setTreeOpen] = useState(true);
@@ -111,6 +120,9 @@ export function TextEditorView() {
   const [busy, setBusy] = useState(Boolean(savedSession));
   const [error, setError] = useState("");
   const [wrap, setWrap] = useState(true);
+  const [columnMode, setColumnMode] = useState(false);
+  const columnModeRef = useRef(columnMode);
+  columnModeRef.current = columnMode;
   const wrapRef = useRef(wrap);
   wrapRef.current = wrap;
   const [findMode, setFindMode] = useState<"find" | "replace">();
@@ -128,6 +140,10 @@ export function TextEditorView() {
   const [renamePath, setRenamePath] = useState<string>();
   const [renameName, setRenameName] = useState("");
   const [renameError, setRenameError] = useState("");
+  const [createTarget, setCreateTarget] = useState<{ parent: string; kind: EditorCreateKind }>();
+  const [createName, setCreateName] = useState("");
+  const [createError, setCreateError] = useState("");
+  const createPending = useRef(false);
   const [dialog, setDialog] = useState<PendingDialog>();
   const editorHost = useRef<HTMLDivElement>(null);
   const editorPage = useRef<HTMLElement>(null);
@@ -137,6 +153,7 @@ export function TextEditorView() {
   const resetEditorStatePaths = useRef(new Set<string>());
   const languageCompartment = useRef(new Compartment());
   const wrapCompartment = useRef(new Compartment());
+  const columnCompartment = useRef(new Compartment());
   const findInput = useRef<HTMLInputElement>(null);
   const fileMenuRef = useRef<HTMLDivElement>(null);
   const encodingMenuRef = useRef<HTMLDivElement>(null);
@@ -231,8 +248,8 @@ export function TextEditorView() {
   };
 
   useEffect(() => {
-    setEditorDialogOpen(Boolean(dialog || renamePath || goToLineOpen));
-  }, [dialog, renamePath, goToLineOpen, setEditorDialogOpen]);
+    setEditorDialogOpen(Boolean(dialog || renamePath || goToLineOpen || createTarget));
+  }, [dialog, renamePath, goToLineOpen, createTarget, setEditorDialogOpen]);
   useEffect(() => () => setEditorDialogOpen(false), [setEditorDialogOpen]);
 
   const saveFile = useCallback(
@@ -370,6 +387,7 @@ export function TextEditorView() {
       setTreeErrors({});
       setFileErrors({});
       setExpanded(new Set([""]));
+      setSelectedDirectory("");
       setActivePath(undefined);
       editorStates.current.clear();
       modifyFiles(() => []);
@@ -384,6 +402,7 @@ export function TextEditorView() {
   }
 
   async function toggleDirectory(path: string) {
+    setSelectedDirectory(path);
     if (expanded.has(path)) {
       setExpanded((current) => {
         const next = new Set(current);
@@ -416,6 +435,34 @@ export function TextEditorView() {
     } catch (nextError) {
       setFileErrors((current) => ({ ...current, [entry.path]: displayError(t, nextError) }));
     } finally {
+      setBusy(false);
+    }
+  }
+
+  function startCreate(kind: EditorCreateKind) {
+    setTreeMenuOpen(false);
+    setCreateName("");
+    setCreateError("");
+    setCreateTarget({ parent: selectedDirectory, kind });
+  }
+
+  async function confirmCreate() {
+    if (!createTarget || !createName.trim() || createPending.current) return;
+    const { parent, kind } = createTarget;
+    createPending.current = true;
+    setBusy(true);
+    setCreateError("");
+    try {
+      const entry = await editorAPI.createEntry(parent, createName, kind);
+      if (entry.hidden) setShowHidden(true);
+      setExpanded((current) => new Set(current).add(parent));
+      await loadDirectory(parent);
+      if (kind === "file") await openFile(entry);
+      setCreateTarget(undefined);
+    } catch (nextError) {
+      setCreateError(displayError(t, nextError));
+    } finally {
+      createPending.current = false;
       setBusy(false);
     }
   }
@@ -552,7 +599,12 @@ export function TextEditorView() {
           syntaxHighlighting(codeHighlight),
           EditorState.readOnly.of(file.readOnly),
           languageCompartment.current.of([]),
-          wrapCompartment.current.of(wrapRef.current ? EditorView.lineWrapping : []),
+          wrapCompartment.current.of(
+            wrapRef.current && !columnModeRef.current ? EditorView.lineWrapping : [],
+          ),
+          columnCompartment.current.of(
+            columnModeRef.current ? columnSelection(() => setColumnMode(false)) : [],
+          ),
           Prec.highest(
             keymap.of([
               {
@@ -581,6 +633,14 @@ export function TextEditorView() {
                 key: "Mod-s",
                 run: () => {
                   void saveFile(file.path);
+                  return true;
+                },
+              },
+              {
+                key: "Alt-Shift-Insert",
+                mac: "Meta-Shift-8",
+                run: () => {
+                  setColumnMode((value) => !value);
                   return true;
                 },
               },
@@ -633,9 +693,15 @@ export function TextEditorView() {
     const view = viewRef.current;
     if (view)
       view.dispatch({
-        effects: wrapCompartment.current.reconfigure(wrap ? EditorView.lineWrapping : []),
+        effects: [
+          wrapCompartment.current.reconfigure(wrap && !columnMode ? EditorView.lineWrapping : []),
+          columnCompartment.current.reconfigure(
+            columnMode ? columnSelection(() => setColumnMode(false)) : [],
+          ),
+        ],
+        ...(!columnMode ? { selection: view.state.selection.asSingle() } : {}),
       });
-  }, [wrap]);
+  }, [wrap, columnMode, activePath]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -698,7 +764,11 @@ export function TextEditorView() {
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (!activeRef.current) return;
-      if (event.key === "Escape" && findMode) {
+      if (isColumnSelectionShortcut(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        setColumnMode((value) => !value);
+      } else if (event.key === "Escape" && findMode) {
         event.preventDefault();
         setFindMode(undefined);
         viewRef.current?.focus();
@@ -729,6 +799,7 @@ export function TextEditorView() {
     return entries.map((entry) => {
       const folder = entry.kind === "directory";
       const isExpanded = expanded.has(entry.path);
+      const selected = folder && entry.path === selectedDirectory;
       const Icon =
         entry.kind === "directory"
           ? isExpanded
@@ -739,8 +810,15 @@ export function TextEditorView() {
         <div key={entry.path}>
           <button
             aria-expanded={folder ? isExpanded : undefined}
-            className={`editor-tree-row${entry.path === activePath ? " active" : ""}`}
-            onClick={() => (folder ? void toggleDirectory(entry.path) : void openFile(entry))}
+            aria-current={selected ? "true" : undefined}
+            className={`editor-tree-row${entry.path === activePath ? " active" : ""}${selected ? " editor-tree-target" : ""}`}
+            onClick={() => {
+              if (folder) void toggleDirectory(entry.path);
+              else if (entry.kind === "file") {
+                setSelectedDirectory(path);
+                void openFile(entry);
+              }
+            }}
             style={{ paddingLeft: 10 + depth * 17 }}
             title={entry.path}
             type="button"
@@ -802,6 +880,8 @@ export function TextEditorView() {
     view.focus();
     setGoToLineOpen(false);
   }
+
+  const createTitle = t(createTarget?.kind === "directory" ? "editor.newFolder" : "editor.newFile");
 
   return (
     <section
@@ -886,11 +966,24 @@ export function TextEditorView() {
             <div className="editor-option-group">
               <label className="editor-wrap-toggle">
                 <input
-                  checked={wrap}
+                  checked={wrap && !columnMode}
+                  disabled={columnMode}
                   onChange={(event) => setWrap(event.target.checked)}
                   type="checkbox"
                 />
                 {t("editor.wrap")}
+              </label>
+              <label className="editor-wrap-toggle">
+                <input
+                  checked={columnMode}
+                  disabled={!active}
+                  onChange={(event) => {
+                    setColumnMode(event.target.checked);
+                    viewRef.current?.focus();
+                  }}
+                  type="checkbox"
+                />
+                {t("editor.columnSelection")} <Kbd>{columnSelectionShortcutLabel()}</Kbd>
               </label>
             </div>
           </div>
@@ -908,33 +1001,52 @@ export function TextEditorView() {
                 <aside aria-label={t("editor.files")} className="editor-explorer">
                   <div className="editor-explorer-heading">
                     <strong>{t("editor.files")}</strong>
-                    <div className="editor-tree-options">
-                      <button
-                        aria-expanded={treeMenuOpen}
-                        aria-label={t("editor.files")}
-                        onClick={() => setTreeMenuOpen((value) => !value)}
-                        type="button"
+                    <div className="editor-tree-actions">
+                      <IconButton
+                        aria-label={t("editor.newFile")}
+                        disabled={busy}
+                        onClick={() => startCreate("file")}
+                        title={t("editor.newFile")}
                       >
-                        <MoreHorizontal size={17} />
-                      </button>
-                      {treeMenuOpen ? (
-                        <div className="editor-tree-options-menu">
-                          <label>
-                            <input
-                              checked={showHidden}
-                              onChange={(event) => setShowHidden(event.target.checked)}
-                              type="checkbox"
-                            />
-                            {t("editor.showHidden")}
-                          </label>
-                        </div>
-                      ) : null}
+                        <FilePlus aria-hidden="true" size={15} />
+                      </IconButton>
+                      <IconButton
+                        aria-label={t("editor.newFolder")}
+                        disabled={busy}
+                        onClick={() => startCreate("directory")}
+                        title={t("editor.newFolder")}
+                      >
+                        <FolderPlus aria-hidden="true" size={15} />
+                      </IconButton>
+                      <div className="editor-tree-options">
+                        <button
+                          aria-expanded={treeMenuOpen}
+                          aria-label={t("editor.files")}
+                          onClick={() => setTreeMenuOpen((value) => !value)}
+                          type="button"
+                        >
+                          <MoreHorizontal size={17} />
+                        </button>
+                        {treeMenuOpen ? (
+                          <div className="editor-tree-options-menu">
+                            <label>
+                              <input
+                                checked={showHidden}
+                                onChange={(event) => setShowHidden(event.target.checked)}
+                                type="checkbox"
+                              />
+                              {t("editor.showHidden")}
+                            </label>
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
                   <div className="editor-tree-scroll" role="tree">
                     <button
                       aria-expanded={expanded.has("")}
-                      className="editor-tree-row editor-tree-root"
+                      aria-current={selectedDirectory === "" ? "true" : undefined}
+                      className={`editor-tree-row editor-tree-root${selectedDirectory === "" ? " editor-tree-target" : ""}`}
                       onClick={() => void toggleDirectory("")}
                       title={root.path}
                       type="button"
@@ -1153,6 +1265,9 @@ export function TextEditorView() {
               <footer className="editor-status">
                 {active ? (
                   <>
+                    {columnMode ? (
+                      <span className="editor-column-mode">{t("editor.columnSelection")}</span>
+                    ) : null}
                     <span>
                       {t("editor.line")} {position.line}, {t("editor.column")} {position.column}
                     </span>
@@ -1297,6 +1412,53 @@ export function TextEditorView() {
                     type="submit"
                     variant="primary"
                   >
+                    {t("editor.confirm")}
+                  </Button>
+                </div>
+              </form>
+            </div>,
+            document.body,
+          )
+        : null}
+      {root && createTarget
+        ? createPortal(
+            <div className="editor-dialog-backdrop">
+              <form
+                aria-label={createTitle}
+                aria-modal="true"
+                className="editor-dialog editor-position-dialog"
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && !createPending.current) setCreateTarget(undefined);
+                }}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void confirmCreate();
+                }}
+                role="dialog"
+              >
+                <h2>{createTitle}</h2>
+                <p className="editor-create-location">
+                  {createTarget.parent ? `${root.name}/${createTarget.parent}` : root.name}
+                </p>
+                <input
+                  aria-label={t(
+                    createTarget.kind === "directory" ? "editor.folderName" : "editor.fileName",
+                  )}
+                  aria-invalid={Boolean(createError)}
+                  autoFocus
+                  onChange={(event) => {
+                    setCreateName(event.target.value);
+                    setCreateError("");
+                  }}
+                  readOnly={busy}
+                  value={createName}
+                />
+                {createError ? <small role="alert">{createError}</small> : null}
+                <div>
+                  <Button disabled={busy} onClick={() => setCreateTarget(undefined)}>
+                    {t("editor.cancel")}
+                  </Button>
+                  <Button disabled={busy || !createName.trim()} type="submit" variant="primary">
                     {t("editor.confirm")}
                   </Button>
                 </div>

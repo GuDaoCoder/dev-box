@@ -3,7 +3,7 @@ use std::path::Path;
 use tauri::{State, Webview};
 
 use crate::{
-    editor::{EditorEntry, EditorFile, EditorRoot},
+    editor::{EditorCreateKind, EditorEntry, EditorFile, EditorRoot},
     state::AppState,
 };
 
@@ -43,6 +43,18 @@ pub fn editor_read_file(
 ) -> Result<EditorFile, &'static str> {
     require_main(&webview)?;
     state.editor.read_file(&path)
+}
+
+#[tauri::command]
+pub fn editor_create_entry(
+    webview: Webview,
+    state: State<'_, AppState>,
+    parent: String,
+    name: String,
+    kind: EditorCreateKind,
+) -> Result<EditorEntry, &'static str> {
+    require_main(&webview)?;
+    state.editor.create_entry(&parent, &name, kind)
 }
 
 #[tauri::command]

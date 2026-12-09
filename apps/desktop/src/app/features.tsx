@@ -8,6 +8,7 @@ import {
   Database,
   Fingerprint,
   FileText,
+  FileDiff,
   PackageOpen,
   Settings,
   type LucideIcon,
@@ -15,6 +16,7 @@ import {
 
 import { PluginCenterView, type PluginCenterViewProps } from "../features/plugins/PluginCenterView";
 import { LazyTextEditorView } from "../features/editor/LazyTextEditorView";
+import { LazyTextDiffView } from "../features/diff/LazyTextDiffView";
 import { SettingsView } from "../features/settings/SettingsView";
 import { SqlToolView, XmlToolView } from "../features/tools/LazyStructuredTools";
 import {
@@ -104,6 +106,14 @@ export const builtinFeatures: readonly BuiltinFeature[] = [
     icon: FileText,
     order: 10,
     component: LazyTextEditorView,
+  },
+  {
+    id: "text-diff",
+    titleKey: "diff.title",
+    categoryId: "files",
+    icon: FileDiff,
+    order: 20,
+    component: LazyTextDiffView,
   },
   {
     id: "plugin-center",

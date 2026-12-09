@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   openDirectory: vi.fn(),
   listDirectory: vi.fn(),
   readFile: vi.fn(),
+  createEntry: vi.fn(),
   saveFile: vi.fn(),
   renameFile: vi.fn(),
 }));
@@ -25,6 +26,7 @@ vi.mock("./editor-api", () => ({
     openDirectory: mocks.openDirectory,
     listDirectory: mocks.listDirectory,
     readFile: mocks.readFile,
+    createEntry: mocks.createEntry,
     saveFile: mocks.saveFile,
     renameFile: mocks.renameFile,
   },
@@ -80,6 +82,67 @@ describe("TextEditorView", () => {
     expect(screen.getByText("JSON")).toBeVisible();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(mocks.readFile).toHaveBeenCalledWith("data.json");
+  });
+
+  it("在根目录新建文件夹，再在选中的文件夹新建并打开文件", async () => {
+    const folder = { name: "docs", path: "docs", kind: "directory", hidden: false };
+    const file = { name: "notes.md", path: "docs/notes.md", kind: "file", hidden: false };
+    mocks.listDirectory
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([folder])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([file]);
+    mocks.createEntry.mockResolvedValueOnce(folder).mockResolvedValueOnce(file);
+    mocks.readFile.mockResolvedValueOnce({
+      path: file.path,
+      content: "",
+      revision: "empty",
+      size: 0,
+      readOnly: false,
+      encoding: "UTF-8",
+      lineEnding: "LF",
+    });
+
+    render(<TextEditorView />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New Folder" }));
+    await screen.findByRole("dialog", { name: "New Folder" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder name" }), {
+      target: { value: "docs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    const folderRow = await screen.findByRole("button", { name: "docs" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mocks.createEntry).toHaveBeenNthCalledWith(1, "", "docs", "directory");
+
+    fireEvent.click(folderRow);
+    fireEvent.click(screen.getByRole("button", { name: "New File" }));
+    expect(screen.getByRole("dialog", { name: "New File" })).toHaveTextContent("chosen/docs");
+    fireEvent.change(screen.getByRole("textbox", { name: "File name" }), {
+      target: { value: "notes.md" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("tab", { name: "notes.md" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "notes.md" })).toBeVisible();
+    expect(mocks.createEntry).toHaveBeenNthCalledWith(2, "docs", "notes.md", "file");
+    expect(mocks.readFile).toHaveBeenCalledWith("docs/notes.md");
+  });
+
+  it("新建遇到重名时在弹窗内提示并保留输入", async () => {
+    mocks.createEntry.mockRejectedValueOnce("ALREADY_EXISTS");
+    render(<TextEditorView />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New File" }));
+    const name = screen.getByRole("textbox", { name: "File name" });
+    fireEvent.change(name, { target: { value: "data.json" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A file or folder with this name already exists",
+    );
+    expect(name).toHaveValue("data.json");
+    fireEvent.keyDown(name, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.readFile).not.toHaveBeenCalled();
   });
 
   it("修改文件后关闭标签会先询问，并可保存", async () => {
@@ -291,6 +354,81 @@ describe("TextEditorView", () => {
         .main.head,
     ).toBe(5);
     expect(screen.queryByText("Invalid position")).toBeNull();
+  });
+
+  it("列选择暂停换行，支持多行编辑、撤销，退出后恢复换行和单选区", async () => {
+    mocks.readFile.mockResolvedValueOnce({
+      path: "data.json",
+      content: "abc\ndef\nghi",
+      revision: "hash",
+      size: 11,
+      readOnly: false,
+      encoding: "UTF-8",
+      lineEnding: "LF",
+    });
+    render(<TextEditorView />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder" }));
+    fireEvent.click(await screen.findByRole("button", { name: "data.json" }));
+    await screen.findByRole("tab", { name: "data.json" });
+    const toggle = screen.getByRole("checkbox", { name: /Column Selection/ });
+    const wrap = screen.getByRole("checkbox", { name: "Word Wrap" });
+    const editor = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!;
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(wrap).not.toBeChecked();
+    expect(wrap).toBeDisabled();
+    expect(editor.contentDOM).not.toHaveClass("cm-lineWrapping");
+    fireEvent.keyDown(editor.contentDOM, { key: "ArrowDown", shiftKey: true });
+    fireEvent.keyDown(editor.contentDOM, { key: "ArrowDown", shiftKey: true });
+    expect(editor.state.selection.ranges).toHaveLength(3);
+    act(() => editor.dispatch({ ...editor.state.replaceSelection("X"), userEvent: "input.type" }));
+    expect(editor.state.doc.toString()).toBe("Xabc\nXdef\nXghi");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(mocks.saveFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(editor.state.doc.toString()).toBe("abc\ndef\nghi");
+    fireEvent.keyDown(editor.contentDOM, { key: "Escape" });
+    expect(toggle).not.toBeChecked();
+    expect(wrap).toBeChecked();
+    expect(wrap).toBeEnabled();
+    expect(editor.contentDOM).toHaveClass("cm-lineWrapping");
+    expect(editor.state.selection.ranges).toHaveLength(1);
+  });
+
+  it("列选择跨文件生效，切换缓存文件后重新应用模式并保留用户换行偏好", async () => {
+    render(<TextEditorView />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder" }));
+    fireEvent.click(await screen.findByRole("button", { name: "data.json" }));
+    await screen.findByRole("tab", { name: "data.json" });
+    const wrap = screen.getByRole("checkbox", { name: "Word Wrap" });
+    fireEvent.click(wrap);
+    fireEvent.click(screen.getByRole("button", { name: "src" }));
+    mocks.readFile.mockResolvedValueOnce({
+      path: "src/App.java",
+      content: "class App {}",
+      revision: "hash",
+      size: 12,
+      readOnly: false,
+      encoding: "UTF-8",
+      lineEnding: "LF",
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "App.java" }));
+    await screen.findByRole("tab", { name: "App.java" });
+    fireEvent.keyDown(document.querySelector<HTMLElement>(".cm-content")!, {
+      key: "Insert",
+      altKey: true,
+      shiftKey: true,
+    });
+    expect(screen.getByRole("checkbox", { name: /Column Selection/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("tab", { name: "data.json" }));
+    expect(document.querySelector(".cm-editor")).toHaveClass("cm-column-selection");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Column Selection/ }));
+    expect(wrap).not.toBeChecked();
+    expect(wrap).toBeEnabled();
+    expect(
+      EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!.contentDOM,
+    ).not.toHaveClass("cm-lineWrapping");
+    expect(mocks.saveFile).not.toHaveBeenCalled();
   });
 
   it("重新打开编辑器时恢复目录、文件标签及活动文件", async () => {

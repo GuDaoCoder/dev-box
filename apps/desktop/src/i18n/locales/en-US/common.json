@@ -60,6 +60,7 @@
     "undo": "Undo",
     "redo": "Redo",
     "wrap": "Word Wrap",
+    "columnSelection": "Column Selection",
     "files": "Files",
     "showHidden": "Show hidden files",
     "empty": "Open a folder to browse and edit text files",
@@ -88,7 +89,10 @@
     "closeRight": "Close to the Right",
     "closeOthers": "Close Others",
     "rename": "Rename",
+    "newFile": "New File",
+    "newFolder": "New Folder",
     "fileName": "File name",
+    "folderName": "Folder name",
     "line": "Ln",
     "column": "Col",
     "indent": "Spaces {{count}}",
@@ -114,8 +118,9 @@
       "BINARY_FILE": "Binary files are not supported",
       "INVALID_UTF8": "Invalid encoding",
       "INVALID_ENCODING": "Text cannot be converted to this encoding",
-      "INVALID_NAME": "Invalid file name",
-      "ALREADY_EXISTS": "A file with this name already exists",
+      "INVALID_NAME": "Invalid name",
+      "ALREADY_EXISTS": "A file or folder with this name already exists",
+      "CREATE_FAILED": "Could not create item",
       "RENAME_FAILED": "Could not rename file",
       "SYMLINK": "Symbolic links cannot be opened",
       "OUTSIDE_ROOT": "Path is outside the selected folder",
@@ -126,6 +131,30 @@
       "INVALID_CONTENT": "Invalid text content",
       "RESTORE_FAILED": "Previous folder is unavailable",
       "RESTORE_PARTIAL": "Some files could not be reopened"
+    }
+  },
+  "diff": {
+    "title": "Text Diff",
+    "compare": "Compare",
+    "left": "Left",
+    "right": "Right",
+    "openFile": "Select File",
+    "openLeft": "Select left file",
+    "openRight": "Select right file",
+    "previous": "Previous",
+    "next": "Next",
+    "ignoreWhitespace": "Ignore Whitespace",
+    "syncScroll": "Sync Scroll",
+    "identical": "No differences",
+    "differenceCount": "{{total}} differences",
+    "differences": "{{current}} / {{total}} differences",
+    "simplified": "Diff simplified",
+    "errors": {
+      "TOO_LARGE": "Each side is limited to 2 MiB",
+      "TOO_MANY_LINES": "Each side is limited to 20,000 lines",
+      "BINARY_FILE": "Binary files are not supported",
+      "INVALID_ENCODING": "Cannot decode file encoding",
+      "READ_FAILED": "Cannot read file"
     }
   },
   "tools": {
@@ -239,7 +268,9 @@
     },
     "confirmUninstall": {
       "plugin": "Uninstall {{name}}?",
-      "data": "Delete local data too? Cancel to keep it."
+      "data": "Delete the plugin's local data too?",
+      "keepData": "Uninstall, keep data",
+      "deleteData": "Uninstall and delete data"
     },
     "empty": {
       "installedTitle": "No plugins installed"
